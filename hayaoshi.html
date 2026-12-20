@@ -55,12 +55,12 @@
 <script>
 // ===== 低遅延オーディオ =====
 let ctx, master, boost;
-const SFX_BOOST = 5; // 取り込んだ音源のブースト
+const SFX_BOOST = 8; // 取り込んだ音源のブースト（音量アップ）
 const bufCache = {};
 function ensureAudio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    master = ctx.createGain(); master.gain.value = 0.95;
+    master = ctx.createGain(); master.gain.value = 1.0;
     const lim = ctx.createDynamicsCompressor();
     lim.threshold.value = -1.5; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
     master.connect(lim).connect(ctx.destination);
@@ -71,7 +71,10 @@ function ensureAudio() {
 }
 function base64ToArrayBuffer(b64){ const bin=atob(b64); const a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i); return a.buffer; }
 async function decodeImported(it){ if(!bufCache[it.key]) bufCache[it.key]=await ctx.decodeAudioData(base64ToArrayBuffer(it.src.split(",")[1])); return bufCache[it.key]; }
-async function preload(){ for (const it of (window.IMPORTED_SOUNDS||[])) { try { await decodeImported(it); } catch {} } }
+async function preload(){
+  for (const it of (window.IMPORTED_SOUNDS||[])) { try { await decodeImported(it); } catch {} }
+  if (customItem && !customBuf) { try { customBuf = await ctx.decodeAudioData(await customItem.blob.arrayBuffer()); } catch {} }
+}
 
 // 合成音（デコード不要＝常に即時）
 function tone(freq, start, dur, type, peak) {
@@ -100,11 +103,27 @@ function playImported(it){
   else decodeImported(it).then(play).catch(() => {});
 }
 
+// 自作アップロード音（効果音ボードがIndexedDBに保存したもの）も使えるようにする
+let db, customItem = null, customBuf = null;
+function openDB(){ return new Promise((res,rej)=>{ const r=indexedDB.open("soundboard",1); r.onupgradeneeded=()=>r.result.createObjectStore("sounds",{keyPath:"id"}); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+function dbGet(id){ return new Promise((res,rej)=>{ const tx=db.transaction("sounds","readonly"); const q=tx.objectStore("sounds").get(id); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+async function loadCustom(id){ try { if(!db) db = await openDB(); customItem = await dbGet(id); } catch {} }
+function playCustom(){
+  const play = buf => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(boost); s.start(); };
+  if (customBuf) return play(customBuf);
+  if (!customItem) return;
+  customItem.blob.arrayBuffer().then(ab => ctx.decodeAudioData(ab)).then(buf => { customBuf = buf; play(buf); }).catch(() => {});
+}
+
 // 現在のブザー音を決定（マイボードで「早押し」と名付けた音源を優先採用）
 let current = { type:"synth", key:"pinpon" };
+let currentLabel = "早押し！";
 const labels = getLabels();
-const hayaKey = Object.keys(labels).find(id => (labels[id]||"").includes("早押し") && importedMap[id]);
-if (hayaKey) current = { type:"imp", key:hayaKey };
+const hayaId = Object.keys(labels).find(id => (labels[id]||"").includes("早押し"));
+if (hayaId) {
+  if (hayaId.startsWith("custom:")) { current = { type:"custom" }; currentLabel = labels[hayaId]; loadCustom(Number(hayaId.slice(7))); }
+  else if (importedMap[hayaId]) { current = { type:"imp", key:hayaId }; currentLabel = labels[hayaId]; }
+}
 
 // ===== ボタン =====
 const buzz = document.getElementById("buzz");
@@ -112,12 +131,12 @@ const buzzLabel = document.getElementById("buzzLabel");
 const flash = document.getElementById("flash");
 
 function refreshBuzzLabel(){
-  if (current.type === "imp") buzzLabel.textContent = labelOf(importedMap[current.key]).replace(/（音源）$/, "");
-  else buzzLabel.textContent = "早押し！";
+  buzzLabel.textContent = (currentLabel || "早押し！").replace(/（音源）$/, "");
 }
 function fire() {
   ensureAudio();
   if (current.type === "imp") playImported(importedMap[current.key]);
+  else if (current.type === "custom") playCustom();
   else synth[current.key]();
   buzz.classList.add("hit"); flash.classList.add("on");
   setTimeout(() => { buzz.classList.remove("hit"); flash.classList.remove("on"); }, 110);
