@@ -34,10 +34,10 @@
   .flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .05s; }
   .flash.on { opacity:.55; }
 
-  .controls { display:flex; gap:8px; justify-content:center; padding:4px 6px 12px; flex-wrap:wrap; }
+  .controls { display:flex; gap:8px; justify-content:center; padding:4px 6px 10px; flex-wrap:wrap; max-height:22vh; overflow-y:auto; }
   .controls button {
     background:#2a1416; border:1px solid rgba(255,255,255,.12); color:#fff;
-    border-radius:12px; padding:10px 16px; font-size:14px; cursor:pointer; font-weight:600;
+    border-radius:12px; padding:9px 14px; font-size:13px; cursor:pointer; font-weight:600;
   }
   .controls button.on { background:var(--accent); border-color:var(--accent); }
   .foot { text-align:center; font-size:12px; opacity:.4; padding-bottom:8px; }
@@ -51,28 +51,34 @@
     <p class="sub">ボタンをタップ、またはスペースキーで鳴らす</p>
   </header>
 
-  <button id="buzz"><span class="emoji">🔔</span><span>早押し！</span></button>
+  <button id="buzz"><span class="emoji">🔔</span><span id="buzzLabel">早押し！</span></button>
 
-  <div class="controls">
-    <button data-sound="pinpon" class="on">🔔 ピンポン</button>
-    <button data-sound="pon">🎵 ポーン</button>
-    <button data-sound="buzzer">📢 ブザー</button>
-  </div>
+  <div class="controls" id="controls"></div>
   <div class="foot"><a class="link" href="index.html">← 効果音ボードへ</a></div>
 
+<script src="imported.js"></script>
 <script>
-// ===== 低遅延オーディオ（合成音＝デコード待ちゼロ）=====
-let ctx, master;
+// ===== 低遅延オーディオ =====
+let ctx, master, boost;
+const SFX_BOOST = 5; // 取り込んだ音源のブースト
+const bufCache = {};
 function ensureAudio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    master = ctx.createGain(); master.gain.value = 0.9;
+    master = ctx.createGain(); master.gain.value = 0.95;
     const lim = ctx.createDynamicsCompressor();
     lim.threshold.value = -1.5; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
     master.connect(lim).connect(ctx.destination);
+    boost = ctx.createGain(); boost.gain.value = SFX_BOOST; boost.connect(master);
+    setTimeout(preload, 0); // 取り込み音源を裏で全部先読み＝押した時のラグ防止
   }
   if (ctx.state === "suspended") ctx.resume();
 }
+function base64ToArrayBuffer(b64){ const bin=atob(b64); const a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i); return a.buffer; }
+async function decodeImported(it){ if(!bufCache[it.key]) bufCache[it.key]=await ctx.decodeAudioData(base64ToArrayBuffer(it.src.split(",")[1])); return bufCache[it.key]; }
+async function preload(){ for (const it of (window.IMPORTED_SOUNDS||[])) { try { await decodeImported(it); } catch {} } }
+
+// 合成音（デコード不要＝常に即時）
 function tone(freq, start, dur, type, peak) {
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, start);
@@ -81,41 +87,80 @@ function tone(freq, start, dur, type, peak) {
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
   o.connect(g).connect(master); o.start(start); o.stop(start + dur + 0.05);
 }
-const sounds = {
+const synth = {
   pinpon() { const t = ctx.currentTime; tone(1319, t, 0.5, "sine", 0.6); tone(1047, t + 0.17, 1.0, "sine", 0.6); },
   pon()    { const t = ctx.currentTime; tone(1047, t, 1.2, "sine", 0.6); tone(2093, t, 0.9, "sine", 0.15); },
   buzzer() { const t = ctx.currentTime; tone(180, t, 0.6, "square", 0.45); tone(120, t, 0.6, "sawtooth", 0.3); },
 };
 
-let current = "pinpon";
+// ===== 音源（効果音ボードと共有：名前の上書きもそのまま読む）=====
+const imported = window.IMPORTED_SOUNDS || [];
+const importedMap = Object.fromEntries(imported.map(it => [it.key, it]));
+function getLabels(){ try { return JSON.parse(localStorage.getItem("soundboard.labels")) || {}; } catch { return {}; } }
+function labelOf(it){ return getLabels()[it.key] || it.label; }
+
+function playImported(it){
+  const play = buf => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(boost); s.start(); };
+  if (bufCache[it.key]) play(bufCache[it.key]);
+  else decodeImported(it).then(play).catch(() => {});
+}
+
+// 現在のブザー音を決定（マイボードで「早押し」と名付けた音源を優先採用）
+let current = { type:"synth", key:"pinpon" };
+const labels = getLabels();
+const hayaKey = Object.keys(labels).find(id => (labels[id]||"").includes("早押し") && importedMap[id]);
+if (hayaKey) current = { type:"imp", key:hayaKey };
+
+// ===== ボタン =====
 const buzz = document.getElementById("buzz");
+const buzzLabel = document.getElementById("buzzLabel");
 const flash = document.getElementById("flash");
 
+function refreshBuzzLabel(){
+  if (current.type === "imp") buzzLabel.textContent = labelOf(importedMap[current.key]).replace(/（音源）$/, "");
+  else buzzLabel.textContent = "早押し！";
+}
 function fire() {
   ensureAudio();
-  sounds[current]();
+  if (current.type === "imp") playImported(importedMap[current.key]);
+  else synth[current.key]();
   buzz.classList.add("hit"); flash.classList.add("on");
   setTimeout(() => { buzz.classList.remove("hit"); flash.classList.remove("on"); }, 110);
 }
 
-// ポインタ（マウス/タッチ/ペン）を1本化＝二重発音なし・最速
 buzz.addEventListener("pointerdown", e => { e.preventDefault(); fire(); });
-// スペース/エンター（キーリピートは無視）
 window.addEventListener("keydown", e => {
   if ((e.code === "Space" || e.code === "Enter") && !e.repeat) { e.preventDefault(); fire(); }
 });
 
-// 音の種類切り替え
-document.querySelectorAll(".controls button").forEach(b => {
-  b.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    current = b.dataset.sound;
-    document.querySelectorAll(".controls button").forEach(x => x.classList.toggle("on", x === b));
-    ensureAudio(); sounds[current](); // 試聴も兼ねる
+// 音の選択肢（合成3種＋取り込んだ音源すべて）
+const controls = document.getElementById("controls");
+function renderControls(){
+  controls.innerHTML = "";
+  const opts = [
+    { type:"synth", key:"pinpon", name:"🔔 ピンポン" },
+    { type:"synth", key:"pon",    name:"🎵 ポーン" },
+    { type:"synth", key:"buzzer", name:"📢 ブザー" },
+    ...imported.map(it => ({ type:"imp", key:it.key, name:(it.emoji || "🔊") + " " + labelOf(it).replace(/（音源）$/, "") })),
+  ];
+  opts.forEach(o => {
+    const b = document.createElement("button");
+    b.textContent = o.name;
+    if (current.type === o.type && current.key === o.key) b.classList.add("on");
+    b.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      current = { type:o.type, key:o.key };
+      refreshBuzzLabel();
+      renderControls();
+      fire(); // 選んだ瞬間に試聴
+    });
+    controls.appendChild(b);
   });
-});
+}
+renderControls();
+refreshBuzzLabel();
 
-// 最初のタッチでオーディオを起こしておく（iOS対策・初回ラグ防止）
+// 初回タッチでオーディオ起動（iOS対策・初回ラグ防止）
 window.addEventListener("pointerdown", ensureAudio, { once:true });
 window.addEventListener("touchstart", ensureAudio, { once:true, passive:true });
 </script>
