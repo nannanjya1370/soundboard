@@ -36,12 +36,6 @@
   .flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .05s; }
   .flash.on { opacity:.55; }
 
-  .controls { display:flex; gap:8px; justify-content:center; padding:4px 6px 10px; flex-wrap:wrap; max-height:22vh; overflow-y:auto; }
-  .controls button {
-    background:#2a1416; border:1px solid rgba(255,255,255,.12); color:#fff;
-    border-radius:12px; padding:9px 14px; font-size:13px; cursor:pointer; font-weight:600;
-  }
-  .controls button.on { background:var(--accent); border-color:var(--accent); }
   .foot { text-align:center; font-size:12px; opacity:.4; padding-bottom:8px; }
   a.link { color:#ff9a9d; font-size:12px; }
 </style>
@@ -55,7 +49,6 @@
 
   <button id="buzz"><img class="btnimg" src="buzzer.png" alt="早押しボタン"><span id="buzzLabel">早押し！</span></button>
 
-  <div class="controls" id="controls"></div>
   <div class="foot"><a class="link" href="board.html">効果音ボードへ →</a></div>
 
 <script src="imported.js"></script>
@@ -135,31 +128,6 @@ window.addEventListener("keydown", e => {
   if ((e.code === "Space" || e.code === "Enter") && !e.repeat) { e.preventDefault(); fire(); }
 });
 
-// 音の選択肢（合成3種＋取り込んだ音源すべて）
-const controls = document.getElementById("controls");
-function renderControls(){
-  controls.innerHTML = "";
-  const opts = [
-    { type:"synth", key:"pinpon", name:"🔔 ピンポン" },
-    { type:"synth", key:"pon",    name:"🎵 ポーン" },
-    { type:"synth", key:"buzzer", name:"📢 ブザー" },
-    ...imported.map(it => ({ type:"imp", key:it.key, name:(it.emoji || "🔊") + " " + labelOf(it).replace(/（音源）$/, "") })),
-  ];
-  opts.forEach(o => {
-    const b = document.createElement("button");
-    b.textContent = o.name;
-    if (current.type === o.type && current.key === o.key) b.classList.add("on");
-    b.addEventListener("pointerdown", e => {
-      e.preventDefault();
-      current = { type:o.type, key:o.key };
-      refreshBuzzLabel();
-      renderControls();
-      fire(); // 選んだ瞬間に試聴
-    });
-    controls.appendChild(b);
-  });
-}
-renderControls();
 refreshBuzzLabel();
 
 // 初回タッチでオーディオ起動（iOS対策・初回ラグ防止）
