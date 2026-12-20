@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>早押しブザー</title>
+<style>
+  :root { --accent:#ff5a5f; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  html, body { height:100%; margin:0; overflow:hidden; }
+  body {
+    font-family:-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
+    background:radial-gradient(1000px 700px at 50% -10%, #2a0f12, #120709);
+    color:#fff; display:flex; flex-direction:column;
+    padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  }
+  header { text-align:center; padding:14px 0 6px; }
+  h1 { font-size:18px; margin:0; letter-spacing:.06em; opacity:.9; }
+  .sub { font-size:12px; opacity:.5; margin:4px 0 0; }
+
+  #buzz {
+    flex:1; margin:14px 6px; border:0; border-radius:32px; cursor:pointer;
+    background:radial-gradient(circle at 50% 38%, #ff7a7f, var(--accent) 60%, #d6353b);
+    color:#fff; font-weight:800; font-size:min(16vw,120px); letter-spacing:.04em;
+    box-shadow:0 14px 40px rgba(255,60,70,.4), inset 0 3px 0 rgba(255,255,255,.35), inset 0 -10px 24px rgba(0,0,0,.25);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    transition:transform .05s ease, filter .05s ease;
+  }
+  #buzz .emoji { font-size:min(22vw,160px); line-height:1; }
+  #buzz:active, #buzz.hit { transform:scale(.97); filter:brightness(1.25); }
+  #buzz.hit { box-shadow:0 0 0 8px rgba(255,255,255,.35), 0 14px 40px rgba(255,60,70,.6); }
+
+  .flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .05s; }
+  .flash.on { opacity:.55; }
+
+  .controls { display:flex; gap:8px; justify-content:center; padding:4px 6px 12px; flex-wrap:wrap; }
+  .controls button {
+    background:#2a1416; border:1px solid rgba(255,255,255,.12); color:#fff;
+    border-radius:12px; padding:10px 16px; font-size:14px; cursor:pointer; font-weight:600;
+  }
+  .controls button.on { background:var(--accent); border-color:var(--accent); }
+  .foot { text-align:center; font-size:12px; opacity:.4; padding-bottom:8px; }
+  a.link { color:#ff9a9d; font-size:12px; }
+</style>
+</head>
+<body>
+  <div class="flash" id="flash"></div>
+  <header>
+    <h1>🔔 早押しブザー</h1>
+    <p class="sub">ボタンをタップ、またはスペースキーで鳴らす</p>
+  </header>
+
+  <button id="buzz"><span class="emoji">🔔</span><span>早押し！</span></button>
+
+  <div class="controls">
+    <button data-sound="pinpon" class="on">🔔 ピンポン</button>
+    <button data-sound="pon">🎵 ポーン</button>
+    <button data-sound="buzzer">📢 ブザー</button>
+  </div>
+  <div class="foot"><a class="link" href="index.html">← 効果音ボードへ</a></div>
+
+<script>
+// ===== 低遅延オーディオ（合成音＝デコード待ちゼロ）=====
+let ctx, master;
+function ensureAudio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.gain.value = 0.9;
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -1.5; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    master.connect(lim).connect(ctx.destination);
+  }
+  if (ctx.state === "suspended") ctx.resume();
+}
+function tone(freq, start, dur, type, peak) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, start);
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(g).connect(master); o.start(start); o.stop(start + dur + 0.05);
+}
+const sounds = {
+  pinpon() { const t = ctx.currentTime; tone(1319, t, 0.5, "sine", 0.6); tone(1047, t + 0.17, 1.0, "sine", 0.6); },
+  pon()    { const t = ctx.currentTime; tone(1047, t, 1.2, "sine", 0.6); tone(2093, t, 0.9, "sine", 0.15); },
+  buzzer() { const t = ctx.currentTime; tone(180, t, 0.6, "square", 0.45); tone(120, t, 0.6, "sawtooth", 0.3); },
+};
+
+let current = "pinpon";
+const buzz = document.getElementById("buzz");
+const flash = document.getElementById("flash");
+
+function fire() {
+  ensureAudio();
+  sounds[current]();
+  buzz.classList.add("hit"); flash.classList.add("on");
+  setTimeout(() => { buzz.classList.remove("hit"); flash.classList.remove("on"); }, 110);
+}
+
+// ポインタ（マウス/タッチ/ペン）を1本化＝二重発音なし・最速
+buzz.addEventListener("pointerdown", e => { e.preventDefault(); fire(); });
+// スペース/エンター（キーリピートは無視）
+window.addEventListener("keydown", e => {
+  if ((e.code === "Space" || e.code === "Enter") && !e.repeat) { e.preventDefault(); fire(); }
+});
+
+// 音の種類切り替え
+document.querySelectorAll(".controls button").forEach(b => {
+  b.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    current = b.dataset.sound;
+    document.querySelectorAll(".controls button").forEach(x => x.classList.toggle("on", x === b));
+    ensureAudio(); sounds[current](); // 試聴も兼ねる
+  });
+});
+
+// 最初のタッチでオーディオを起こしておく（iOS対策・初回ラグ防止）
+window.addEventListener("pointerdown", ensureAudio, { once:true });
+window.addEventListener("touchstart", ensureAudio, { once:true, passive:true });
+</script>
+</body>
+</html>
