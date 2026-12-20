@@ -138,7 +138,11 @@ async function preloadAll(){
     }
   } catch {}
 }
-document.getElementById("vol").addEventListener("input", e => { if (masterGain) masterGain.gain.value = e.target.value / 100; });
+// 音量スライダーの値を記憶（リロードしても戻らないように）
+const VOL_KEY = "soundboard.vol";
+const savedVol = localStorage.getItem(VOL_KEY);
+if (savedVol !== null) document.getElementById("vol").value = savedVol;
+document.getElementById("vol").addEventListener("input", e => { if (masterGain) masterGain.gain.value = e.target.value / 100; localStorage.setItem(VOL_KEY, e.target.value); });
 function now() { return ctx.currentTime; }
 
 // ===== 部品 =====
@@ -385,12 +389,16 @@ document.getElementById("file").addEventListener("change", async e => {
 
 // ===== BGM（Web Audioでブースト＋リミッター経由） =====
 const BGM_BOOST = 2.6; // BGMの音量ブースト倍率
+// BGM音量も記憶
+const BGMVOL_KEY = "soundboard.bgmVol";
+const savedBgmVol = localStorage.getItem(BGMVOL_KEY);
+if (savedBgmVol !== null) document.getElementById("bgmVol").value = savedBgmVol;
 let bgmVol = document.getElementById("bgmVol").value / 100;
 let currentBgm = null, bgmSource = null, bgmGain = null;
 const bgmBufCache = {};
 
 function applyBgmVol(){ if (bgmGain) bgmGain.gain.value = bgmVol * BGM_BOOST; }
-document.getElementById("bgmVol").addEventListener("input", e => { bgmVol = e.target.value / 100; applyBgmVol(); });
+document.getElementById("bgmVol").addEventListener("input", e => { bgmVol = e.target.value / 100; applyBgmVol(); localStorage.setItem(BGMVOL_KEY, e.target.value); });
 
 function stopBgm(){
   if (bgmSource) { try { bgmSource.stop(); } catch {} bgmSource.disconnect(); bgmSource = null; }
