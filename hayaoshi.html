@@ -42,14 +42,8 @@
 </head>
 <body>
   <div class="flash" id="flash"></div>
-  <header>
-    <h1>🔔 早押しブザー</h1>
-    <p class="sub">ボタンをタップ、またはスペースキーで鳴らす</p>
-  </header>
 
-  <button id="buzz"><img class="btnimg" src="buzzer.png" alt="早押しボタン"><span id="buzzLabel">早押し！</span></button>
-
-  <div class="foot"><a class="link" href="index.html">効果音ボードへ →</a></div>
+  <button id="buzz"><img class="btnimg" src="buzzer.png" alt=""></button>
 
 <script src="imported.js"></script>
 <script>
@@ -127,12 +121,8 @@ if (hayaId) {
 
 // ===== ボタン =====
 const buzz = document.getElementById("buzz");
-const buzzLabel = document.getElementById("buzzLabel");
 const flash = document.getElementById("flash");
 
-function refreshBuzzLabel(){
-  buzzLabel.textContent = (currentLabel || "早押し！").replace(/（音源）$/, "");
-}
 function fire() {
   ensureAudio();
   if (current.type === "imp") playImported(importedMap[current.key]);
@@ -146,8 +136,6 @@ buzz.addEventListener("pointerdown", e => { e.preventDefault(); fire(); });
 window.addEventListener("keydown", e => {
   if ((e.code === "Space" || e.code === "Enter") && !e.repeat) { e.preventDefault(); fire(); }
 });
-
-refreshBuzzLabel();
 
 // 初回タッチでオーディオ起動（iOS対策・初回ラグ防止）
 window.addEventListener("pointerdown", ensureAudio, { once:true });
