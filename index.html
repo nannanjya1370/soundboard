@@ -114,7 +114,7 @@
 <script>
 // ===== オーディオ土台 =====
 let ctx, masterGain, boostGain, limiter;
-const SFX_BOOST = 6; // 取り込んだ音源・自作音の音量ブースト倍率
+const SFX_BOOST = 12; // 取り込んだ音源・自作音の音量ブースト倍率
 function ensureAudio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
