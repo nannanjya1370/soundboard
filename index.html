@@ -445,6 +445,10 @@ function renderBgm() {
 openDB().then(d => { db = d; renderBoard(); });
 renderLibrary();
 renderBgm();
+
+// 初回タッチ/クリックでオーディオを確実に起動（autoplay制限対策）
+window.addEventListener("pointerdown", ensureAudio, { once:true });
+window.addEventListener("touchstart", ensureAudio, { once:true, passive:true });
 </script>
 </body>
 </html>
